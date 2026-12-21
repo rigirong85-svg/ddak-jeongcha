@@ -242,7 +242,8 @@ function hum(){if(!ac)return;const t=ac.currentTime,on=playing&&!paused;motor.fr
 const tts=window.speechSynthesis;
 function speak(text){if(!tts||quiet)return;tts.cancel();const u=new SpeechSynthesisUtterance(text),ko=tts.getVoices().filter(v=>v.lang.replace('_','-').startsWith('ko'));
  const v=ko.find(v=>/Google|Natural|Premium|Enhanced|Yuna|유나/.test(v.name))||ko[0];if(v)u.voice=v;u.lang='ko-KR';u.rate=.95;tts.speak(u)}
-function announce(i){const n=STN[i][0];chime();say(`이번 역은 ${n}역입니다`);speak(`이번 역은, ${n}, ${n}역입니다.`+(i===7?' 이 열차의 마지막 역입니다. 안녕히 가십시오.':''))}
+const LEFT=['화곡']; // 내리는 문이 왼쪽인 역, 나머지는 오른쪽
+function announce(i){const n=STN[i][0],side=LEFT.includes(n)?'왼쪽':'오른쪽';chime();say(`이번 역은 ${n}역입니다`,`내리실 문은 ${side}입니다`,6);speak(`이번 역은, ${n}, ${n}역입니다. 내리실 문은 ${side}입니다.`+(i===7?' 이 열차의 마지막 역입니다. 안녕히 가십시오.':''))}
 
 // ---- 운전대
 $('map').innerHTML=STN.map(x=>`<span>${x[0]}</span>`).join('');
