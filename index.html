@@ -182,6 +182,7 @@ function step(dt){
   if(g.wait<=0){g.phase='run';g.due=g.t+RUN[g.i-1];g.over=g.eb=g.hold=0;say(`출발 진행, 다음은 ${STN[g.i][0]}`,'레버를 아래로 내리면 가속합니다');beep(880,.12);if(g.i%2){opp.on=true;opp.s=STOP[g.i]-60}}return}
  if(g.phase!=='run')return;
  const d=STOP[g.i]-g.s;
+ if(d<450&&g.told!==g.i){g.told=g.i;announce(g.i)}
  if(d<-10)g.n=Math.min(g.n,-7);
  let t=want(g.n);
  // 정차 보조: 40 m 안에서 제동 세기가 얼추 맞으면 정지선에 맞춰 준다
@@ -222,6 +223,12 @@ function beep(f,l,at=0,type='sine',vol=.18){if(!ac)return;const o=ac.createOscil
 const chime=()=>{beep(587,.5);beep(740,.7,.28)};
 function hum(){if(!ac)return;const t=ac.currentTime,on=playing&&!paused;motor.frequency.setTargetAtTime(90+g.v*34,t,.05);mg.gain.setTargetAtTime(on&&g.v>.2?.015+Math.abs(g.a)*.06:0,t,.1);roll.frequency.setTargetAtTime(150+g.v*45,t,.1);rg.gain.setTargetAtTime(on?Math.min(.4,g.v*.02):0,t,.1)}
 
+// ---- 안내방송: 브라우저에 내장된 한국어 음성으로 읽는다
+const tts=window.speechSynthesis;
+function speak(text){if(!tts||quiet)return;tts.cancel();const u=new SpeechSynthesisUtterance(text),ko=tts.getVoices().filter(v=>v.lang.replace('_','-').startsWith('ko'));
+ const v=ko.find(v=>/Google|Natural|Premium|Enhanced|Yuna|유나/.test(v.name))||ko[0];if(v)u.voice=v;u.lang='ko-KR';u.rate=.95;tts.speak(u)}
+function announce(i){const n=STN[i][0];chime();say(`이번 역은 ${n}역입니다`);speak(`이번 역은, ${n}, ${n}역입니다.`+(i===7?' 이 열차의 마지막 역입니다. 안녕히 가십시오.':''))}
+
 // ---- 운전대
 $('map').innerHTML=STN.map(x=>`<span>${x[0]}</span>`).join('');
 $('from').innerHTML=STN.slice(0,7).map((x,i)=>`<option value="${i}">${x[0]}</option>`).join('');
@@ -258,11 +265,11 @@ addEventListener('keydown',e=>{
  if(!active()||e.ctrlKey||e.metaKey)return;
  const f={ArrowDown:()=>notch(g.n+1),ArrowUp:()=>notch(g.n-1),KeyS:()=>notch(g.n+1),KeyW:()=>notch(g.n-1),KeyN:()=>notch(0),Space:()=>notch(-8),KeyH:horn}[e.code];if(f){e.preventDefault();f()}});
 const horn=()=>{sound();beep(311,.7,0,'sawtooth',.12);beep(392,.7,0,'sawtooth',.12)};
-function hold(p){if(!playing)return;paused=p;$('pause').textContent=p?'계속하기':'일시정지';if(p)say('일시정지','계속하기를 누르거나 P 키를 누르세요',1e9);else say('')}
+function hold(p){if(!playing)return;paused=p;$('pause').textContent=p?'계속하기':'일시정지';if(p)tts?.cancel();if(p)say('일시정지','계속하기를 누르거나 P 키를 누르세요',1e9);else say('')}
 $('pause').onclick=()=>{hold(!paused);$('pause').blur()};$('horn').onclick=()=>{horn();$('horn').blur()};
-$('mute').onclick=()=>{quiet=!quiet;if(out)out.gain.value=quiet?0:.5;$('mute').textContent=quiet?'소리 켜기':'소리 끄기';$('mute').setAttribute('aria-pressed',quiet);$('mute').blur()};
+$('mute').onclick=()=>{quiet=!quiet;if(out)out.gain.value=quiet?0:.5;if(quiet)tts?.cancel();$('mute').textContent=quiet?'소리 켜기':'소리 끄기';$('mute').setAttribute('aria-pressed',quiet);$('mute').blur()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing&&!paused)hold(true)});
-$('start').onclick=()=>{sound();g=fresh(+$('from').value);opp.on=false;playing=true;paused=false;$('menu').hidden=true;document.activeElement.blur();setLever();say('승객이 타고 있어요','문이 닫히면 출발하세요');chime()};
+$('start').onclick=()=>{sound();tts?.cancel();tts?.speak(new SpeechSynthesisUtterance(' '));g=fresh(+$('from').value);opp.on=false;playing=true;paused=false;$('menu').hidden=true;document.activeElement.blur();setLever();say('승객이 타고 있어요','문이 닫히면 출발하세요');chime()};
 $('again').onclick=()=>{$('end').hidden=true;$('menu').hidden=false;g=fresh(0);setLever();$('start').focus()};
 $('from').onchange=()=>{g=fresh(+$('from').value)};
 
