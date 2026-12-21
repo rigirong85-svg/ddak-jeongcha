@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>딱정차 방화–화곡</title>
+<meta name="claude:search" content="브라우저에서 하는 3D 지하철 운전 게임. 방화에서 화곡까지 8개 역을 운전석 시점으로 달리며 원핸들 레버로 가속하고 제동해 정차 위치와 도착 시각을 맞춘다. 어두운 터널과 밝은 승강장, 밝은 회색 운전대 화면. 전철 운전 시뮬레이터, 기관사 게임.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light;--desk:#dfe1da;--ink:#1d1a22;--soft:#5b5763;--line:#8a3fc4;--go:#1c7d54;--stop:#c9302c;--face:#f6f6f1}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#141217;color:var(--ink);font:16px/1.5 "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--line);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#app{height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto}
+#view{position:relative;overflow:hidden;background:#141217}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+#top{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+#top div{display:flex;gap:8px;pointer-events:auto}
+#top button{background:var(--face);border:0;border-radius:8px;min-height:44px;padding:0 14px;font-weight:600}
+#msg{position:absolute;left:50%;top:70px;transform:translateX(-50%);background:var(--face);padding:10px 18px;border-radius:10px;font-weight:700;text-align:center;width:max-content;max-width:calc(100% - 32px)}
+#msg:empty{display:none}
+#msg small{display:block;font-weight:400;font-size:14px}
+</style>
+<div id="app">
+<main id="view"><canvas id="gl" aria-label="운전석에서 본 선로"></canvas>
+<div id="top"><div><button id="pause">일시정지</button></div><div><button id="horn">경적</button><button id="mute" aria-pressed="false">소리 끄기</button></div></div>
+<div id="msg" role="status"></div>
+<style>
+.panel{position:absolute;inset:0;margin:auto;width:min(560px,calc(100% - 24px));height:max-content;max-height:calc(100% - 16px);overflow:auto;background:var(--face);border-radius:14px;padding:22px;border-top:10px solid var(--line)}
+.panel[hidden]{display:none}
+.panel h1{margin:0;font-size:clamp(30px,6vw,42px);line-height:1.05}
+.panel p{margin:10px 0}
+.panel .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:14px 0}
+.panel select{font:inherit;min-height:44px;padding:0 10px;border:2px solid var(--ink);border-radius:8px;background:#fff;color:var(--ink)}
+.panel label{display:flex;gap:8px;align-items:center;min-height:44px}
+.panel input{width:22px;height:22px;accent-color:var(--line)}
+.main{background:var(--line);color:#fff!important;border:0;border-radius:10px;min-height:52px;padding:0 28px;font-weight:700;font-size:18px}
+.fine{font-size:13px;color:var(--soft)}
+kbd{font:inherit;font-weight:700;background:#dfe1da;border-radius:5px;padding:1px 7px}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:6px 4px;text-align:right;border-bottom:1px solid #cfd0c9}td:first-child,th:first-child{text-align:left}
+#total{font-size:44px;font-weight:700;line-height:1.1}
+</style>
+<section class="panel" id="menu"><h1>딱정차</h1>
+<p>방화에서 화곡까지, 8개 역에 딱 맞춰 세우세요.</p>
+<p><kbd>↓</kbd> 가속 쪽 &nbsp;<kbd>↑</kbd> 제동 쪽 &nbsp;<kbd>N</kbd> 중립 &nbsp;<kbd>Space</kbd> 비상제동<br>휴대폰에서는 오른쪽 레버를 위아래로 끄세요.</p>
+<div class="row"><label for="from">출발역 <select id="from"></select></label><label for="help"><input type="checkbox" id="help" checked>제동 안내 보기</label></div>
+<button class="main" id="start">운전 시작</button>
+<p class="fine" id="best"></p>
+<p class="fine">역 이름과 간격만 실제 노선을 따랐습니다. 곡선, 제한속도, 시각표, 승강장과 열차 모양은 게임용으로 새로 만들었습니다.</p></section>
+<section class="panel" id="end" hidden><h1>운행 종료</h1><div id="total"></div><p id="grade"></p><table><thead><tr><th>역</th><th>정차 오차</th><th>시각</th><th>점수</th></tr></thead><tbody id="rows"></tbody></table><div class="row"><button class="main" id="again">다시 운전</button></div></section>
+</main>
+<style>
+#desk{background:var(--desk);border-top:6px solid #a9aba3;padding:10px max(16px,calc(50vw - 560px)) 14px;display:grid;grid-template-columns:200px minmax(0,1fr) 116px;gap:8px 24px;align-items:center}
+#map{grid-column:1/-1;position:relative;display:flex;justify-content:space-between;font-size:14px;padding-top:18px}
+#map::before{content:"";position:absolute;left:0;right:0;top:7px;height:6px;border-radius:3px;background:var(--line)}
+#map span{position:relative;color:var(--soft)}
+#map span::before{content:"";position:absolute;left:50%;top:-16px;margin-left:-7px;width:14px;height:14px;border-radius:50%;background:var(--face);border:3px solid var(--line)}
+#map .now{color:var(--ink);font-weight:700}#map .now::before{background:var(--ink)}
+#dial{width:100%;aspect-ratio:1/.86;display:block}
+#info{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 20px}
+#info div{font-size:14px;color:var(--soft)}
+#info b{display:block;font-size:clamp(20px,3vw,32px);line-height:1.15;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+#lever{position:relative;height:208px;background:#33303a;border-radius:12px;touch-action:none;cursor:ns-resize;user-select:none;-webkit-user-select:none}
+#lever i{position:absolute;left:12px;font-style:normal;font-size:13px;line-height:16px;font-weight:600;color:#d9d6de}
+#lever i.b{color:#ffb3a8}#lever i.p{color:#a6e3c3}
+#knob{position:absolute;right:8px;width:62px;height:28px;border-radius:8px;background:#f6f6f1;box-shadow:0 4px 0 #a9aba3;font-weight:700;text-align:center;line-height:28px;font-size:15px;transition:top .08s}
+@media(max-width:600px){#desk{grid-template-columns:112px minmax(0,1fr) 98px;gap:8px 12px}#info{grid-template-columns:1fr;gap:4px}#info div{font-size:13px}#info b{font-size:20px}#map{font-size:13px}#map span{width:14px;display:flex;justify-content:center;white-space:nowrap}#map span:not(.now){color:transparent}#knob{width:50px}}
+@media(max-height:620px){#info b{font-size:20px}#dial{max-height:170px}}
+</style>
+<section id="desk" aria-label="운전대">
+<div id="map"></div>
+<canvas id="dial" aria-label="속도계"></canvas>
+<div id="info"><div>정차 위치까지<b id="dist">–</b></div><div>도착 예정까지<b id="due">–</b></div><div>제한속도<b id="lim">80</b></div><div>제동 안내<b id="hint">–</b></div><div>시각<b id="clock">05:30:00</b></div><div>점수<b id="score">0</b></div></div>
+<div id="lever" role="slider" tabindex="0" aria-label="주간제어기" aria-valuemin="-8" aria-valuemax="4" aria-valuenow="-7"><div id="knob">B7</div></div>
+</section></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+// ---- 노선 데이터: 역 이름, 방화 기준 거리(m), 승강장 색
+const STN=[['방화',0,'#d98f5c'],['개화산',900,'#7fa37a'],['김포공항',2100,'#6f9fc4'],['송정',3300,'#c9a94f'],['마곡',4400,'#5fa8a0'],['발산',5600,'#c4777f'],['우장산',6700,'#8d9f5a'],['화곡',7700,'#a583c0']];
+const STOP=STN.map(x=>x[1]+200),RUN=[85,100,100,95,100,95,90],END=8000,BASE=80;
+const CURVE=[.0028,-.0035,.002,-.0015,.0036,-.003,.0025],DIP=[5,8,6,4,7,8,5];
+const seg=CURVE.map((k,i)=>({a:STOP[i]+180,b:STOP[i+1]-330,k,d:DIP[i]}));
+const LIM=seg.filter(q=>Math.abs(q.k)>=.0025).map(q=>{const L=q.b-q.a,k=Math.abs(q.k);return{a:q.a+L*.2,b:q.b-L*.2,v:k>=.0035?60:k>=.0028?65:70}});
+const segAt=s=>seg.find(q=>s>q.a&&s<q.b);
+const DS=5,X=[0],Z=[0],H=[0],Y=[];
+for(let n=0;n<=END/DS;n++){const s=n*DS,q=segAt(s),t=q?(s-q.a)/(q.b-q.a):0;
+ Y[n]=q?-q.d*Math.sin(Math.PI*t)**2:0;
+ H[n+1]=H[n]+(q?q.k*Math.sin(Math.PI*t):0)*DS;X[n+1]=X[n]+Math.sin(H[n])*DS;Z[n+1]=Z[n]-Math.cos(H[n])*DS}
+Y.push(0);
+const lerp=(A,s)=>{const f=clamp(s,0,END-DS)/DS,n=f|0;return A[n]+(A[n+1]-A[n])*(f-n)};
+const pt=(s,x,y)=>{const h=lerp(H,s);return[lerp(X,s)+Math.cos(h)*x,lerp(Y,s)+y,lerp(Z,s)+Math.sin(h)*x]};
+const grade=s=>(lerp(Y,s+5)-lerp(Y,s-5))/10;
+const limitAt=s=>(LIM.find(l=>s>=l.a&&s<=l.b)||{v:BASE}).v;
+
+// ---- 3D 장면
+let R,scene,cam,signals=[],opp;
+const cv=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;return t};
+const mat=o=>new THREE.MeshBasicMaterial({side:THREE.DoubleSide,...o});
+const sprinkle=(g,w,h,n,a)=>{for(let i=0;i<n;i++){g.fillStyle=`rgba(${Math.random()<.5?'0,0,0':'255,245,230'},${Math.random()*a})`;g.fillRect(Math.random()*w,Math.random()*h,2+Math.random()*14,1+Math.random()*4)}};
+function extrude(P,s0,s1,m,len){
+ const n=Math.max(1,Math.ceil((s1-s0)/5)),pos=[],uv=[],ix=[],c=[0];
+ for(let i=1;i<P.length;i++)c[i]=c[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]);
+ const T=c[P.length-1];
+ for(let r=0;r<=n;r++){const s=s0+(s1-s0)*r/n;P.forEach((p,i)=>{pos.push(...pt(s,p[0],p[1]));uv.push(c[i]/T,s/len)})}
+ for(let r=0;r<n;r++)for(let i=0;i<P.length-1;i++){const a=r*P.length+i,b=a+P.length;ix.push(a,b,a+1,b,b+1,a+1)}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(ix);
+ const o=new THREE.Mesh(g,m);scene.add(o);return o}
+const place=(o,s,x,y,turn=0)=>{o.position.set(...pt(s,x,y));o.rotation.y=-lerp(H,s)+turn;return o};
+const board=(w,h,tex,s,x,y,turn)=>{const o=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat({map:tex,fog:false}));scene.add(place(o,s,x,y,turn));return o};
+const label=(txt,bg,fg,w=512,h=128,size=76)=>cv(w,h,g=>{g.fillStyle=bg;g.fillRect(0,0,w,h);g.fillStyle=fg;g.font=`700 ${size}px "IBM Plex Sans KR","Malgun Gothic",sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillText(txt,w/2,h/2+4)});
+function many(geo,m,list){const im=new THREE.InstancedMesh(geo,m,list.length),d=new THREE.Object3D();list.forEach((q,i)=>{place(d,q[0],q[1],q[2]);d.updateMatrix();im.setMatrixAt(i,d.matrix);if(q[3])im.setColorAt(i,new THREE.Color(q[3]))});im.frustumCulled=false;scene.add(im)}
+function build(){
+ R=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true});R.setPixelRatio(Math.min(devicePixelRatio||1,2));
+ scene=new THREE.Scene();scene.background=new THREE.Color('#100e12');scene.fog=new THREE.Fog('#100e12',4,150);
+ cam=new THREE.PerspectiveCamera(60,1,.1,900);
+ const wall=cv(1024,512,(g,w,h)=>{g.fillStyle='#8f8a82';g.fillRect(0,0,w,h);g.fillStyle='#6d6963';g.fillRect(w*.27,0,w*.46,h);sprinkle(g,w,h,900,.12);
+  for(const f of[.09,.105,.12,.895,.91])for(const[o,c]of[[0,'#3d3a3b'],[4,'#b8b2a6']]){g.fillStyle=c;g.fillRect(w*f+o,0,4,h)}
+  g.fillStyle='#c7b24a';g.fillRect(w*.94,0,5,h);g.fillStyle='rgba(20,16,20,.55)';g.fillRect(0,0,w,7);g.fillRect(0,h/2,w,4);
+  g.fillStyle='#4a474a';for(const f of[.08,.885])g.fillRect(w*f,h*.25,w*.055,12)});
+ const bed=cv(1024,512,(g,w,h)=>{g.fillStyle='#4b4746';g.fillRect(0,0,w,h);sprinkle(g,w,h,1600,.2);for(const c of[.283,.717])for(let i=0;i<4;i++){g.fillStyle='#837c73';g.fillRect(w*(c-.135),h*(i/4)+30,w*.27,46);g.fillStyle='#2f2c2d';g.fillRect(w*(c-.135),h*(i/4)+76,w*.27,8)}});
+ extrude([[-4.6,0],[4.6,0]],0,END,mat({map:bed}),2.6);
+ const steel=mat({color:'#c3c3c6'});for(const c of[-2,2])for(const r of[-.72,.72])extrude([[c+r-.05,0],[c+r-.05,.16],[c+r+.05,.16],[c+r+.05,0]],0,END,steel,5);
+ const tun=mat({map:wall}),box=[[-4.6,0],[-4.6,5.4],[4.6,5.4],[4.6,0]];let from=0;
+ const lamps=[],body=[],head=[],coats=['#39424e','#7d4c4a','#c9bfae','#4f6b5c','#8a7a9c','#d0a24e'];
+ const psd=cv(512,512,(g,w,h)=>{g.clearRect(0,0,w,h);g.fillStyle='rgba(190,220,222,.2)';g.fillRect(0,0,w,h);g.fillStyle='#c9ccca';g.fillRect(0,0,26,h);g.fillRect(w*.82,0,w*.18,h);for(const y of[0,.3,.5,.7])g.fillRect(0,h*y,w,y===.5?6:16);g.fillStyle='#8a3fc4';g.fillRect(w*.87,0,22,h)});
+ const floor=cv(256,256,(g,w,h)=>{g.fillStyle='#b9b4aa';g.fillRect(0,0,w,h);g.fillStyle='#d9b63f';g.fillRect(24,0,20,h);g.fillStyle='rgba(60,50,60,.25)';for(let i=0;i<4;i++){g.fillRect(0,i*64,w,2);g.fillRect(i*64,0,2,h)}});
+ const ceil=cv(512,128,(g,w,h)=>{g.fillStyle='#8d8a88';g.fillRect(0,0,w,h);for(const x of[.14,.5,.86]){g.fillStyle='#fffbea';g.fillRect(w*x-11,8,22,h-16)}});
+ const marks={};for(const n of[50,30,20,10])marks[n]=label(String(n),'#f6f6f1','#1d1a22',128,128,76);
+ const target=cv(256,256,(g,w)=>{g.fillStyle='#c9302c';g.fillRect(0,0,w,w);g.fillStyle='#fff';g.fillRect(22,22,w-44,w-44);g.fillStyle='#c9302c';g.font='700 88px "IBM Plex Sans KR",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('정지',w/2,w/2+6)});
+ STN.forEach(([name,,col],i)=>{const p=STOP[i],a=p-170,b=p+12;
+  if(a>from)extrude(box,from,a,tun,10);from=b;
+  const tile=cv(512,512,(g,w,h)=>{g.fillStyle='#d8d4ca';g.fillRect(0,0,w,h);g.fillStyle=col;g.fillRect(w*.3,0,w*.3,h);g.fillStyle='rgba(50,40,50,.18)';for(let y=0;y<8;y++)g.fillRect(0,y*64,w,3);for(let x=0;x<10;x++)g.fillRect(x*51,0,2,h)});
+  for(const d of[-1,1]){
+   extrude([[d*3.7,0],[d*3.7,1.1]],a,b,mat({color:'#6b6766',fog:false}),5);
+   extrude([[d*3.7,1.1],[d*9,1.1]],a,b,mat({map:floor,fog:false}),4);
+   extrude([[d*9,1.1],[d*9,6.2]],a,b,mat({map:tile,fog:false}),6);
+   const g=extrude([[d*3.72,1.1],[d*3.72,3.6]],a,b,mat({map:psd,fog:false,transparent:true,depthWrite:false}),5);g.renderOrder=2;
+   for(let k=0;k<26;k++){const s=a+8+Math.random()*158,x=d*(4.6+Math.random()*3.6);body.push([s,x,1.78,coats[k%6]]);head.push([s,x,2.62,k%3?'#d9b08c':'#b98a68'])}}
+  extrude([[-9,6.2],[9,6.2]],a,b,mat({map:ceil,fog:false}),5);
+  const face=mat({color:'#55515a',fog:false});for(const[w,h,x,y]of[[4.6,6.4,-6.85,3.1],[4.6,6.4,6.85,3.1],[18,.9,0,5.8]])scene.add(place(new THREE.Mesh(new THREE.PlaneGeometry(w,h),face),b,x,y));
+  const sign=label(name,'#f6f6f1','#1d1a22'),next=label(i<7?'다음  '+STN[i+1][0]:'종점','#8a3fc4','#ffffff',512,128,60);
+  for(const o of[150,95,40]){board(4,1,sign,p-o,6,4.5);board(4,1,sign,p-o,-6,4.5)}
+  board(4,1,next,p-68,6,4.5);board(3.2,.8,sign,p+11.8,0,5.85);
+  for(const n of[50,30,20,10])board(.62,.62,marks[n],p-n+2.5,3.42,2.75);
+  board(.6,.6,target,p+2.5,3.3,2.5);
+  const lamp=new THREE.Mesh(new THREE.SphereGeometry(.17,16,12),mat({color:'#e8433c',fog:false})),hood=new THREE.Mesh(new THREE.BoxGeometry(.6,1.1,.2),mat({color:'#1d1a22',fog:false}));
+  scene.add(place(hood,p+30.3,4,2.9),place(lamp,p+30,4,3.1));signals.push(lamp)});
+ extrude(box,from,END,tun,10);
+ for(const e of[4,END-10])scene.add(place(new THREE.Mesh(new THREE.PlaneGeometry(18,12),mat({color:'#2b282d'})),e,0,3));
+ for(let s=10;s<END-10;s+=20)if(!STOP.some(p=>s>p-172&&s<p+14))lamps.push([s,-4.5,3.6],[s,4.5,3.6]);
+ many(new THREE.BoxGeometry(.14,.16,1.3),mat({color:'#fff3cf'}),lamps);
+ many(new THREE.CylinderGeometry(.2,.26,1.35,8),mat({fog:false}),body);many(new THREE.SphereGeometry(.17,10,8),mat({fog:false}),head);
+ const side=cv(512,128,(g,w,h)=>{g.fillStyle='#ecebe4';g.fillRect(0,0,w,h);g.fillStyle='#2f7f86';g.fillRect(0,96,w,14);g.fillStyle='#fff0c2';for(let k=0;k<4;k++)g.fillRect(22+k*126,28,88,40)});
+ const nose=cv(256,256,(g,w,h)=>{g.fillStyle='#2f7f86';g.fillRect(0,0,w,h);g.fillStyle='#17151a';g.beginPath();g.ellipse(w/2,95,104,66,0,0,7);g.fill();g.fillStyle='#fffbe0';for(const x of[52,204]){g.beginPath();g.arc(x,200,19,0,7);g.fill()}});
+ const sm=mat({map:side,fog:false}),nm=mat({map:nose,fog:false}),rm=mat({color:'#77757a'});
+ opp={s:0,on:false,cars:[...Array(8)].map(()=>{const m=new THREE.Mesh(new THREE.BoxGeometry(2.8,3.3,19.2),[sm,sm,rm,rm,nm,nm]);m.visible=false;scene.add(m);return m})};
+}
+function drawView(){
+ const e=$('view'),w=e.clientWidth,h=e.clientHeight,sz=R.getSize(new THREE.Vector2());
+ if(sz.x!==w||sz.y!==h){R.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<h?74:58;cam.updateProjectionMatrix()}
+ const k=calm?0:g.v*.0006;cam.position.set(...pt(g.s,2+Math.sin(g.s*.9)*k,2.55+Math.sin(g.s*2.3)*k));
+ cam.lookAt(...pt(g.s+14,2.1,2.3));
+ signals.forEach((l,i)=>l.material.color.set(i<g.i&&!(g.phase==='dwell'&&i===g.i-1)?'#3fd08a':'#e8433c'));
+ opp.cars.forEach((c,i)=>{const s=opp.s+i*20;c.visible=opp.on&&s>12&&s<END-20;if(c.visible)place(c,s,-2,2.1,Math.PI)});
+ R.render(scene,cam)}
+
+// ---- 운전 상태와 물리
+const NAMES=['EB','B7','B6','B5','B4','B3','B2','B1','N','P1','P2','P3','P4'];
+let g=fresh(0),playing=false,paused=false,msgT=0;
+function fresh(i){return{s:STOP[i],v:0,a:0,n:-7,i:i+1,from:i,t:19800,phase:'dwell',wait:6,due:0,score:0,over:0,eb:0,hold:0,res:[]}}
+const want=n=>n===-8?-1.3:n<0?n*.138:n===0?0:n*.21*Math.min(1,11/Math.max(g.v,.1));
+function step(dt){
+ g.t+=dt;
+ if(opp.on){opp.s-=17*dt;if(opp.s+160<g.s-30)opp.on=false}
+ if(g.phase==='dwell'){g.wait-=dt;g.v=0;g.a=0;
+  if(g.wait<=0){g.phase='run';g.due=g.t+RUN[g.i-1];g.over=g.eb=g.hold=0;say(`출발 진행, 다음은 ${STN[g.i][0]}`,'레버를 아래로 내리면 가속합니다');beep(880,.12);if(g.i%2){opp.on=true;opp.s=STOP[g.i]-60}}return}
+ if(g.phase!=='run')return;
+ const d=STOP[g.i]-g.s;
+ if(d<-3)g.n=Math.min(g.n,-7);
+ const t=want(g.n),rate=g.n===-8?2.5:.9;g.a+=clamp(t-g.a,-rate*dt,rate*dt);
+ if(g.v>0||g.a>0){const pre=g.v,net=g.a-.012-.00012*g.v*g.v-9.8*grade(g.s);g.v=Math.max(0,g.v+net*dt);g.s+=(pre+g.v)/2*dt;if(pre>0&&g.v===0)g.jolt=Math.max(0,-g.a)}
+ if(g.n===-8&&g.v>1)g.eb=1;
+ const sp=g.v*3.6;if(sp>limitAt(g.s)+2){g.over+=dt;if((g.t*3|0)!==((g.t-dt)*3|0))beep(1250,.06)}
+ if(g.v===0){const e=STOP[g.i]-g.s;if(Math.abs(e)<=3||e<-3){g.hold+=dt;if(g.hold>.6)arrive(e)}else if(e<80&&g.hold===0){g.hold=.001;say('정차 위치에 못 미쳤어요',`${e.toFixed(1)} m 더 앞으로 가세요`)}}else g.hold=0}
+function arrive(e){
+ const cm=Math.round(-e*100),late=Math.round(g.t-g.due),miss=e<-3;
+ const stop=miss?0:Math.max(0,500-Math.abs(cm)*2.5)+(cm===0?100:0),time=Math.max(0,300-Math.max(0,Math.abs(late)-3)*15),ride=Math.max(0,200-Math.max(0,(g.jolt||0)-.35)*260-g.eb*100-g.over*25);
+ const p=Math.round(stop+time+ride);g.score+=p;g.res.push([STN[g.i][0],cm,late,p]);
+ const cmT=cm===0?'오차 0 cm':`${Math.abs(cm)} cm ${cm>0?'지나침':'못 미침'}`;
+ const extra=[lateT(late),g.eb?'비상제동 감점':'',g.over>.5?'속도 초과 감점':'',(g.jolt||0)>.55?'덜컹 감점':''].filter(Boolean).join(', ');
+ say(`${miss?'정차 위치를 지나쳤어요':cmT}, ${p}점`,extra,7);
+ if(miss)g.s=STOP[g.i];
+ chime();g.n=-7;g.jolt=0;setLever();
+ if(g.i===7){g.phase='end';setTimeout(finish,2600);return}
+ g.i++;g.phase='dwell';g.wait=8}
+const lateT=l=>Math.abs(l)<=3?'정시':l>0?`${l}초 늦음`:`${-l}초 빠름`;
+function finish(){
+ const max=g.res.length*1000,r=g.score/max;let best=0;try{best=+localStorage.getItem('ddak-best')||0;if(g.from===0&&g.score>best)localStorage.setItem('ddak-best',best=g.score)}catch{}
+ $('total').textContent=g.score.toLocaleString()+'점';
+ $('grade').textContent=r>=.9?'한 치도 안 틀리는 베테랑이네요.':r>=.7?'믿고 탈 수 있는 기관사예요.':r>=.45?'감은 잡혔어요. 마지막 20 m에서 제동을 풀어 보세요.':'제동을 조금 더 일찍 시작해 보세요.';
+ $('rows').innerHTML=g.res.map(q=>`<tr><td>${q[0]}</td><td>${q[1]>0?'+':''}${q[1]} cm</td><td>${lateT(q[2])}</td><td>${q[3]}</td></tr>`).join('');
+ playing=false;$('end').hidden=false;$('again').focus();showBest(best)}
+const showBest=b=>$('best').textContent=b?`전 구간 최고 기록 ${b.toLocaleString()}점 (만점 약 7,000점)`:'전 구간 만점은 약 7,000점입니다.';
+function say(a,b='',sec=4){$('msg').textContent=a;if(b){const x=document.createElement('small');x.textContent=b;$('msg').append(x)}msgT=sec}
+
+// ---- 소리 (전부 합성)
+let ac,out,motor,mg,roll,rg,quiet=false;
+function sound(){if(ac){ac.resume();return}try{ac=new(window.AudioContext||webkitAudioContext)();out=ac.createGain();out.gain.value=quiet?0:.5;out.connect(ac.destination);
+ motor=ac.createOscillator();motor.type='triangle';mg=ac.createGain();mg.gain.value=0;motor.connect(mg).connect(out);motor.start();
+ const b=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+ const n=ac.createBufferSource();n.buffer=b;n.loop=true;roll=ac.createBiquadFilter();roll.type='lowpass';rg=ac.createGain();rg.gain.value=0;n.connect(roll).connect(rg).connect(out);n.start()}catch{ac=null}}
+function beep(f,l,at=0,type='sine',vol=.18){if(!ac)return;const o=ac.createOscillator(),q=ac.createGain(),t=ac.currentTime+at;o.type=type;o.frequency.value=f;q.gain.setValueAtTime(vol,t);q.gain.exponentialRampToValueAtTime(.001,t+l);o.connect(q).connect(out);o.start(t);o.stop(t+l)}
+const chime=()=>{beep(587,.5);beep(740,.7,.28)};
+function hum(){if(!ac)return;const t=ac.currentTime,on=playing&&!paused;motor.frequency.setTargetAtTime(90+g.v*34,t,.05);mg.gain.setTargetAtTime(on&&g.v>.2?.015+Math.abs(g.a)*.06:0,t,.1);roll.frequency.setTargetAtTime(150+g.v*45,t,.1);rg.gain.setTargetAtTime(on?Math.min(.4,g.v*.02):0,t,.1)}
+
+// ---- 운전대
+$('map').innerHTML=STN.map(x=>`<span>${x[0]}</span>`).join('');
+$('from').innerHTML=STN.slice(0,7).map((x,i)=>`<option value="${i}">${x[0]}</option>`).join('');
+NAMES.forEach((n,i)=>{const e=document.createElement('i');e.textContent=n;e.className=i<8?'b':i>8?'p':'';e.style.top=i*16+'px';$('lever').append(e)});
+function setLever(){const i=g.n+8;$('knob').style.top=clamp(i*16-6,0,180)+'px';$('knob').textContent=NAMES[i];$('lever').setAttribute('aria-valuenow',g.n);$('lever').setAttribute('aria-valuetext',NAMES[i])}
+function notch(n){n=clamp(n,-8,4);if(n!==g.n){g.n=n;setLever();beep(190,.03,0,'square',.05)}}
+const time=t=>[t/3600,t/60%60,t%60].map(x=>String(x|0).padStart(2,'0')).join(':');
+function drawDial(){
+ const c=$('dial'),d=Math.min(devicePixelRatio||1,2),w=c.clientWidth,h=c.clientHeight;if(c.width!==(w*d|0)){c.width=w*d;c.height=h*d}
+ const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);const r=Math.min(w/2,h/1.72)-3,cx=w/2,cy=r+3,A=k=>Math.PI*(.8+1.4*k/100),lim=limitAt(g.s),sp=g.v*3.6;
+ x.fillStyle='#f6f6f1';x.beginPath();x.arc(cx,cy,r,0,7);x.fill();
+ x.lineWidth=r*.07;x.strokeStyle='#c9302c';x.beginPath();x.arc(cx,cy,r*.94,A(lim),A(100));x.stroke();
+ x.fillStyle=x.strokeStyle='#1d1a22';x.textAlign='center';x.textBaseline='middle';x.font=`600 ${Math.max(10,r*.15)}px "IBM Plex Sans KR",sans-serif`;
+ for(let k=0;k<=100;k+=10){const a=A(k),q=k%20?.8:.74;x.lineWidth=k%20?1:2;x.beginPath();x.moveTo(cx+Math.cos(a)*r*.88,cy+Math.sin(a)*r*.88);x.lineTo(cx+Math.cos(a)*r*q,cy+Math.sin(a)*r*q);x.stroke();if(k%20===0)x.fillText(k,cx+Math.cos(a)*r*.58,cy+Math.sin(a)*r*.58)}
+ const a=A(sp);x.strokeStyle='#8a3fc4';x.lineWidth=r*.05;x.lineCap='round';x.beginPath();x.moveTo(cx,cy);x.lineTo(cx+Math.cos(a)*r*.8,cy+Math.sin(a)*r*.8);x.stroke();x.beginPath();x.fillStyle='#8a3fc4';x.arc(cx,cy,r*.09,0,7);x.fill();
+ x.fillStyle=sp>lim+2?'#c9302c':'#1d1a22';x.font=`700 ${r*.36}px "IBM Plex Sans KR",sans-serif`;x.fillText(sp.toFixed(sp<10?1:0),cx,cy+r*.55)}
+function desk(){
+ const d=STOP[g.i]-g.s,run=g.phase==='run',set=(i,t,c='')=>{const e=$(i);if(e.textContent!==t)e.textContent=t;e.style.color=c};
+ set('dist',g.phase==='dwell'?'출입문 열림':run?(Math.abs(d)<10?`${Math.round(d*100)} cm`:`${Math.round(d)} m`):'도착');
+ const left=Math.round(g.due-g.t);set('due',run?(left>=0?`${left}초`:`${-left}초 늦음`):g.phase==='dwell'?`출발 ${Math.ceil(g.wait)}초 전`:'–',run&&left<0?'var(--stop)':'');
+ const lim=limitAt(g.s),nx=LIM.find(l=>l.a>g.s&&l.a-g.s<250&&l.v<lim);set('lim',nx?`${lim} → ${nx.v}`:String(lim),g.v*3.6>lim+2?'var(--stop)':'');
+ let h='끔';if($('help').checked){h='–';if(run&&d>0&&g.v>.3){const need=(g.v*g.v/2/Math.max(d,.05)-.012+9.8*-grade(g.s))/.138,b=Math.round(need);h=need>2.6||(d<60&&need>.4)?(b>7?'B7 이상':'B'+Math.max(1,b)):g.v*3.6<lim-12&&d>300?'가속':'유지'}}
+ set('hint',h,h[0]==='B'?'var(--stop)':h==='가속'?'var(--go)':'');
+ set('clock',time(g.t));set('score',g.score.toLocaleString());
+ [...$('map').children].forEach((e,i)=>e.className=i===g.i?'now':'');drawDial()}
+
+// ---- 조작
+const active=()=>playing&&!paused;
+$('lever').addEventListener('pointerdown',e=>{if(!active())return;$('lever').setPointerCapture(e.pointerId);grab(e)});
+$('lever').addEventListener('pointermove',e=>{if(active()&&$('lever').hasPointerCapture(e.pointerId))grab(e)});
+const grab=e=>{const r=$('lever').getBoundingClientRect();notch(Math.floor((e.clientY-r.top)/r.height*13)-8)};
+addEventListener('keydown',e=>{
+ if(e.code==='KeyP'||e.code==='Escape'){hold(!paused);return}
+ if(!active()||e.ctrlKey||e.metaKey)return;
+ const f={ArrowDown:()=>notch(g.n+1),ArrowUp:()=>notch(g.n-1),KeyS:()=>notch(g.n+1),KeyW:()=>notch(g.n-1),KeyN:()=>notch(0),Space:()=>notch(-8),KeyH:horn}[e.code];if(f){e.preventDefault();f()}});
+const horn=()=>{sound();beep(311,.7,0,'sawtooth',.12);beep(392,.7,0,'sawtooth',.12)};
+function hold(p){if(!playing)return;paused=p;$('pause').textContent=p?'계속하기':'일시정지';if(p)say('일시정지','계속하기를 누르거나 P 키를 누르세요',1e9);else say('')}
+$('pause').onclick=()=>{hold(!paused);$('pause').blur()};$('horn').onclick=()=>{horn();$('horn').blur()};
+$('mute').onclick=()=>{quiet=!quiet;if(out)out.gain.value=quiet?0:.5;$('mute').textContent=quiet?'소리 켜기':'소리 끄기';$('mute').setAttribute('aria-pressed',quiet);$('mute').blur()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing&&!paused)hold(true)});
+$('start').onclick=()=>{sound();g=fresh(+$('from').value);opp.on=false;playing=true;paused=false;$('menu').hidden=true;document.activeElement.blur();setLever();say('승객이 타고 있어요','문이 닫히면 출발하세요');chime()};
+$('again').onclick=()=>{$('end').hidden=true;$('menu').hidden=false;g=fresh(0);setLever();$('start').focus()};
+$('from').onchange=()=>{g=fresh(+$('from').value)};
+
+// ---- 시작
+let last=0;
+function loop(now){const dt=Math.min(.1,(now-last)/1000||0);last=now;
+ if(active()){for(let r=dt;r>0;r-=.01)step(Math.min(r,.01));if(msgT>0&&(msgT-=dt)<=0)say('')}
+ drawView();desk();hum();requestAnimationFrame(loop)}
+function boot(d={}){
+ let b=0;try{b=+localStorage.getItem('ddak-best')||0}catch{}showBest(b);
+ try{build()}catch(e){$('menu').innerHTML='<h1>딱정차</h1><p>이 브라우저에서 3D 화면을 열지 못했습니다. 브라우저의 하드웨어 가속을 켜거나 다른 기기에서 열어 주세요.</p>';return}
+ if(d.g){g=d.g;playing=true;$('menu').hidden=true;hold(true)}
+ setLever();window.__game={get g(){return g},step,notch,STOP};requestAnimationFrame(loop)}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>playing&&g.phase!=='end'?{g}:{});
+const go=()=>hot?.ready?hot.ready(d=>boot(d||{})):boot(hot?.data||{});
+(document.fonts?.load?Promise.race([document.fonts.load('700 76px "IBM Plex Sans KR"','방화'),new Promise(r=>setTimeout(r,1500))]):Promise.resolve()).then(go,go);
+}
+</script></body></html>
