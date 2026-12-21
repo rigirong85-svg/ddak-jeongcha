@@ -45,7 +45,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:6px 4px;t
 </style>
 <section class="panel" id="menu"><h1>딱정차</h1>
 <p>방화에서 화곡까지, 8개 역에 딱 맞춰 세우세요.</p>
-<p><kbd>↓</kbd> 가속 쪽 &nbsp;<kbd>↑</kbd> 제동 쪽 &nbsp;<kbd>N</kbd> 중립 &nbsp;<kbd>Space</kbd> 비상제동<br>휴대폰에서는 오른쪽 레버를 위아래로 끄세요.</p>
+<p><kbd>↓</kbd> 가속 쪽 &nbsp;<kbd>↑</kbd> 제동 쪽 &nbsp;<kbd>N</kbd> 중립 &nbsp;<kbd>Space</kbd> 비상제동<br>휴대폰에서는 오른쪽 레버를 위아래로 끄세요.<br>제동 안내대로 잡으면 마지막 40 m는 정차를 도와줍니다.</p>
 <div class="row"><label for="from">출발역 <select id="from"></select></label><label for="help"><input type="checkbox" id="help" checked>제동 안내 보기</label></div>
 <button class="main" id="start">운전 시작</button>
 <p class="fine" id="best"></p>
@@ -182,24 +182,27 @@ function step(dt){
   if(g.wait<=0){g.phase='run';g.due=g.t+RUN[g.i-1];g.over=g.eb=g.hold=0;say(`출발 진행, 다음은 ${STN[g.i][0]}`,'레버를 아래로 내리면 가속합니다');beep(880,.12);if(g.i%2){opp.on=true;opp.s=STOP[g.i]-60}}return}
  if(g.phase!=='run')return;
  const d=STOP[g.i]-g.s;
- if(d<-3)g.n=Math.min(g.n,-7);
- const t=want(g.n),rate=g.n===-8?2.5:.9;g.a+=clamp(t-g.a,-rate*dt,rate*dt);
+ if(d<-10)g.n=Math.min(g.n,-7);
+ let t=want(g.n);
+ // 정차 보조: 40 m 안에서 제동 세기가 얼추 맞으면 정지선에 맞춰 준다
+ if(g.n<0&&g.n>-8&&d>.3&&d<40){const ideal=-g.v*g.v/2/d+.012+.00012*g.v*g.v+9.8*grade(g.s);if(Math.abs(ideal-t)<.5)t=Math.min(0,ideal)}
+ const rate=g.n===-8?2.5:1.6;g.a+=clamp(t-g.a,-rate*dt,rate*dt);
  if(g.v>0||g.a>0){const pre=g.v,net=g.a-.012-.00012*g.v*g.v-9.8*grade(g.s);g.v=Math.max(0,g.v+net*dt);g.s+=(pre+g.v)/2*dt;if(pre>0&&g.v===0)g.jolt=Math.max(0,-g.a)}
  if(g.n===-8&&g.v>1)g.eb=1;
- const sp=g.v*3.6;if(sp>limitAt(g.s)+2){g.over+=dt;if((g.t*3|0)!==((g.t-dt)*3|0))beep(1250,.06)}
- if(g.v===0){const e=STOP[g.i]-g.s;if(Math.abs(e)<=3||e<-3){g.hold+=dt;if(g.hold>.6)arrive(e)}else if(e<80&&g.hold===0){g.hold=.001;say('정차 위치에 못 미쳤어요',`${e.toFixed(1)} m 더 앞으로 가세요`)}}else g.hold=0}
+ const sp=g.v*3.6;if(sp>limitAt(g.s)+5){g.over+=dt;if((g.t*3|0)!==((g.t-dt)*3|0))beep(1250,.06)}
+ if(g.v===0){const e=STOP[g.i]-g.s;if(Math.abs(e)<=10||e<-10){g.hold+=dt;if(g.hold>.6)arrive(e)}else if(e<80&&g.hold===0){g.hold=.001;say('정차 위치에 못 미쳤어요',`${e.toFixed(1)} m 더 앞으로 가세요`)}}else g.hold=0}
 function arrive(e){
- const cm=Math.round(-e*100),late=Math.round(g.t-g.due),miss=e<-3;
- const stop=miss?0:Math.max(0,500-Math.abs(cm)*2.5)+(cm===0?100:0),time=Math.max(0,300-Math.max(0,Math.abs(late)-3)*15),ride=Math.max(0,200-Math.max(0,(g.jolt||0)-.35)*260-g.eb*100-g.over*25);
+ const cm=Math.round(-e*100),late=Math.round(g.t-g.due),miss=e<-10;
+ const stop=miss?0:Math.max(0,500-Math.abs(cm)*.4)+(Math.abs(cm)<=20?100:0),time=Math.max(0,300-Math.max(0,Math.abs(late)-10)*8),ride=Math.max(0,200-Math.max(0,(g.jolt||0)-.6)*200-g.eb*100-g.over*25);
  const p=Math.round(stop+time+ride);g.score+=p;g.res.push([STN[g.i][0],cm,late,p]);
  const cmT=cm===0?'오차 0 cm':`${Math.abs(cm)} cm ${cm>0?'지나침':'못 미침'}`;
- const extra=[lateT(late),g.eb?'비상제동 감점':'',g.over>.5?'속도 초과 감점':'',(g.jolt||0)>.55?'덜컹 감점':''].filter(Boolean).join(', ');
+ const extra=[lateT(late),g.eb?'비상제동 감점':'',g.over>.5?'속도 초과 감점':'',(g.jolt||0)>.8?'덜컹 감점':''].filter(Boolean).join(', ');
  say(`${miss?'정차 위치를 지나쳤어요':cmT}, ${p}점`,extra,7);
  if(miss)g.s=STOP[g.i];
  chime();g.n=-7;g.jolt=0;setLever();
  if(g.i===7){g.phase='end';setTimeout(finish,2600);return}
  g.i++;g.phase='dwell';g.wait=8}
-const lateT=l=>Math.abs(l)<=3?'정시':l>0?`${l}초 늦음`:`${-l}초 빠름`;
+const lateT=l=>Math.abs(l)<=10?'정시':l>0?`${l}초 늦음`:`${-l}초 빠름`;
 function finish(){
  const max=g.res.length*1000,r=g.score/max;let best=0;try{best=+localStorage.getItem('ddak-best')||0;if(g.from===0&&g.score>best)localStorage.setItem('ddak-best',best=g.score)}catch{}
  $('total').textContent=g.score.toLocaleString()+'점';
@@ -234,12 +237,12 @@ function drawDial(){
  x.fillStyle=x.strokeStyle='#1d1a22';x.textAlign='center';x.textBaseline='middle';x.font=`600 ${Math.max(10,r*.15)}px "IBM Plex Sans KR",sans-serif`;
  for(let k=0;k<=100;k+=10){const a=A(k),q=k%20?.8:.74;x.lineWidth=k%20?1:2;x.beginPath();x.moveTo(cx+Math.cos(a)*r*.88,cy+Math.sin(a)*r*.88);x.lineTo(cx+Math.cos(a)*r*q,cy+Math.sin(a)*r*q);x.stroke();if(k%20===0)x.fillText(k,cx+Math.cos(a)*r*.58,cy+Math.sin(a)*r*.58)}
  const a=A(sp);x.strokeStyle='#8a3fc4';x.lineWidth=r*.05;x.lineCap='round';x.beginPath();x.moveTo(cx,cy);x.lineTo(cx+Math.cos(a)*r*.8,cy+Math.sin(a)*r*.8);x.stroke();x.beginPath();x.fillStyle='#8a3fc4';x.arc(cx,cy,r*.09,0,7);x.fill();
- x.fillStyle=sp>lim+2?'#c9302c':'#1d1a22';x.font=`700 ${r*.36}px "IBM Plex Sans KR",sans-serif`;x.fillText(sp.toFixed(sp<10?1:0),cx,cy+r*.55)}
+ x.fillStyle=sp>lim+5?'#c9302c':'#1d1a22';x.font=`700 ${r*.36}px "IBM Plex Sans KR",sans-serif`;x.fillText(sp.toFixed(sp<10?1:0),cx,cy+r*.55)}
 function desk(){
  const d=STOP[g.i]-g.s,run=g.phase==='run',set=(i,t,c='')=>{const e=$(i);if(e.textContent!==t)e.textContent=t;e.style.color=c};
  set('dist',g.phase==='dwell'?'출입문 열림':run?(Math.abs(d)<10?`${Math.round(d*100)} cm`:`${Math.round(d)} m`):'도착');
  const left=Math.round(g.due-g.t);set('due',run?(left>=0?`${left}초`:`${-left}초 늦음`):g.phase==='dwell'?`출발 ${Math.ceil(g.wait)}초 전`:'–',run&&left<0?'var(--stop)':'');
- const lim=limitAt(g.s),nx=LIM.find(l=>l.a>g.s&&l.a-g.s<250&&l.v<lim);set('lim',nx?`${lim} → ${nx.v}`:String(lim),g.v*3.6>lim+2?'var(--stop)':'');
+ const lim=limitAt(g.s),nx=LIM.find(l=>l.a>g.s&&l.a-g.s<250&&l.v<lim);set('lim',nx?`${lim} → ${nx.v}`:String(lim),g.v*3.6>lim+5?'var(--stop)':'');
  let h='끔';if($('help').checked){h='–';if(run&&d>0&&g.v>.3){const need=(g.v*g.v/2/Math.max(d,.05)-.012+9.8*-grade(g.s))/.138,b=Math.round(need);h=need>2.6||(d<60&&need>.4)?(b>7?'B7 이상':'B'+Math.max(1,b)):g.v*3.6<lim-12&&d>300?'가속':'유지'}}
  set('hint',h,h[0]==='B'?'var(--stop)':h==='가속'?'var(--go)':'');
  set('clock',time(g.t));set('score',g.score.toLocaleString());
