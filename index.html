@@ -26,7 +26,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 </style>
 <div id="app">
 <main id="view"><canvas id="gl" aria-label="운전석에서 본 선로"></canvas>
-<div id="top"><div><button id="pause">일시정지</button></div><div><button id="horn">경적</button><button id="mute" aria-pressed="false">소리 끄기</button></div></div>
+<div id="top"><div><button id="pause">일시정지</button><button id="open">점수판</button></div><div><button id="horn">경적</button><button id="mute" aria-pressed="false">소리 끄기</button></div></div>
 <div id="msg" role="status"></div>
 <style>
 .panel{position:absolute;inset:0;margin:auto;width:min(560px,calc(100% - 24px));height:max-content;max-height:calc(100% - 16px);overflow:auto;background:var(--face);border-radius:14px;padding:22px;border-top:10px solid var(--line)}
@@ -41,7 +41,11 @@ button{font:inherit;color:inherit;cursor:pointer}
 .fine{font-size:13px;color:var(--soft)}
 kbd{font:inherit;font-weight:700;background:#dfe1da;border-radius:5px;padding:1px 7px}
 table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:6px 4px;text-align:right;border-bottom:1px solid #cfd0c9}td:first-child,th:first-child{text-align:left}
-#total{font-size:44px;font-weight:700;line-height:1.1}
+#total{font-size:24px;font-weight:700}
+#rank{font-size:96px;font-weight:700;line-height:1;text-align:center}
+.gS{color:var(--line)}.gA{color:var(--go)}.gB{color:#2b6cb0}.gC{color:#a86b00}.gD{color:var(--stop)}
+.panel table{font-size:13px}.panel td small{display:block;font-size:11px;color:var(--soft);white-space:nowrap}
+.panel td:first-child{white-space:nowrap}.minus{color:var(--stop)}tfoot td{font-weight:700}
 </style>
 <section class="panel" id="menu"><h1>딱정차</h1>
 <p>방화에서 화곡까지, 8개 역에 딱 맞춰 세우세요.</p>
@@ -50,7 +54,8 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:6px 4px;t
 <button class="main" id="start">운전 시작</button>
 <p class="fine" id="best"></p>
 <p class="fine">역 이름과 간격만 실제 노선을 따랐습니다. 곡선, 제한속도, 시각표, 승강장과 열차 모양은 게임용으로 새로 만들었습니다.</p></section>
-<section class="panel" id="end" hidden><h1>운행 종료</h1><div id="total"></div><p id="grade"></p><table><thead><tr><th>역</th><th>정차 오차</th><th>시각</th><th>점수</th></tr></thead><tbody id="rows"></tbody></table><div class="row"><button class="main" id="again">다시 운전</button></div></section>
+<section class="panel" id="card" hidden><h2>점수판</h2><p id="now"></p><div id="cardsheet"></div><p class="fine">역마다 1,000점에서 감점합니다. 정차 50 cm, 시각 10초까지는 감점이 없습니다.</p><div class="row"><button class="main" id="close">계속 운전</button></div></section>
+<section class="panel" id="end" hidden><h1>운행 종료</h1><div id="rank"></div><div id="total"></div><p id="grade"></p><div id="endsheet"></div><p class="fine">등급: S 95% 이상, A 85%, B 70%, C 55%, 그 아래 D</p><div class="row"><button class="main" id="again">다시 운전</button></div></section>
 </main>
 <style>
 #desk{background:var(--desk);border-top:6px solid #a9aba3;padding:10px max(16px,calc(50vw - 560px)) 14px;display:grid;grid-template-columns:200px minmax(0,1fr) 116px;gap:8px 24px;align-items:center}
@@ -179,7 +184,8 @@ function step(dt){
  g.t+=dt;
  if(opp.on){opp.s-=17*dt;if(opp.s+160<g.s-30)opp.on=false}
  if(g.phase==='dwell'){g.wait-=dt;g.v=0;g.a=0;
-  if(g.wait<=0){g.phase='run';g.due=g.t+RUN[g.i-1];g.over=g.eb=g.hold=0;say(`출발 진행, 다음은 ${STN[g.i][0]}`,'레버를 아래로 내리면 가속합니다');beep(880,.12);if(g.i%2){opp.on=true;opp.s=STOP[g.i]-60}}return}
+  if(g.wait<=3&&!g.door){g.door=true;beep(988,.25);beep(784,.4,.25);speak('출입문 닫습니다.')}
+  if(g.wait<=0){g.phase='run';g.due=g.t+RUN[g.i-1];g.over=g.eb=g.hold=0;g.door=false;say(`출발 진행, 다음은 ${STN[g.i][0]}`,'레버를 아래로 내리면 가속합니다');beep(880,.12);if(g.i%2){opp.on=true;opp.s=STOP[g.i]-60}}return}
  if(g.phase!=='run')return;
  const d=STOP[g.i]-g.s;
  if(d<450&&g.told!==g.i){g.told=g.i;announce(g.i)}
@@ -194,23 +200,32 @@ function step(dt){
  if(g.v===0){const e=STOP[g.i]-g.s;if(Math.abs(e)<=10||e<-10){g.hold+=dt;if(g.hold>.6)arrive(e)}else if(e<80&&g.hold===0){g.hold=.001;say('정차 위치에 못 미쳤어요',`${e.toFixed(1)} m 더 앞으로 가세요`)}}else g.hold=0}
 function arrive(e){
  const cm=Math.round(-e*100),late=Math.round(g.t-g.due),miss=e<-10;
- const stop=miss?0:Math.max(0,500-Math.abs(cm)*.4)+(Math.abs(cm)<=20?100:0),time=Math.max(0,300-Math.max(0,Math.abs(late)-10)*8),ride=Math.max(0,200-Math.max(0,(g.jolt||0)-.6)*200-g.eb*100-g.over*25);
- const p=Math.round(stop+time+ride);g.score+=p;g.res.push([STN[g.i][0],cm,late,p]);
+ // 감점 순서: 정차, 시각, 승차감, 비상제동, 속도 초과
+ const cut=[miss?600:clamp((Math.abs(cm)-50)*.5,0,500),clamp((Math.abs(late)-10)*8,0,300),clamp(((g.jolt||0)-.6)*200,0,100),g.eb?100:0,Math.min(200,g.over*25)].map(Math.round);
+ const p=Math.max(0,1000-cut.reduce((a,b)=>a+b,0));g.score+=p;g.res.push([STN[g.i][0],cm,late,p,cut]);
  const cmT=cm===0?'오차 0 cm':`${Math.abs(cm)} cm ${cm>0?'지나침':'못 미침'}`;
- const extra=[lateT(late),g.eb?'비상제동 감점':'',g.over>.5?'속도 초과 감점':'',(g.jolt||0)>.8?'덜컹 감점':''].filter(Boolean).join(', ');
+ const extra=cut.map((v,i)=>v?`${CUTS[i]} -${v}`:'').filter(Boolean).join(', ')||'감점 없음';
  say(`${miss?'정차 위치를 지나쳤어요':cmT}, ${p}점`,extra,7);
  if(miss)g.s=STOP[g.i];
  chime();g.n=-7;g.jolt=0;setLever();
  if(g.i===7){g.phase='end';setTimeout(finish,2600);return}
  g.i++;g.phase='dwell';g.wait=8}
 const lateT=l=>Math.abs(l)<=10?'정시':l>0?`${l}초 늦음`:`${-l}초 빠름`;
+const CUTS=['정차','시각','승차감','비상제동','속도'];
+const GRADES=[['S',.95,'한 치도 안 틀리는 베테랑이네요.'],['A',.85,'믿고 탈 수 있는 기관사예요.'],['B',.7,'감은 잡혔어요. 정지선에 조금만 더 붙여 보세요.'],['C',.55,'제동을 조금 더 일찍 시작해 보세요.'],['D',0,'제동 안내를 켜고 다시 해 보세요.']];
+const gradeOf=()=>GRADES.find(q=>g.score>=q[1]*g.res.length*1000);
+function sheet(){
+ const cell=(v,note)=>`<td>${v?`<b class="minus">-${v}</b>`:'0'}${note?`<small>${note}</small>`:''}</td>`;
+ const rows=g.res.map(q=>`<tr><td>${q[0]}</td>${q[4].map((v,i)=>cell(v,i===0?`${q[1]>0?'+':''}${(q[1]/100).toFixed(1)} m`:i===1?lateT(q[2]):'')).join('')}<td>${q[3]}</td></tr>`).join('');
+ const sum=CUTS.map((_,i)=>cell(g.res.reduce((a,q)=>a+q[4][i],0))).join('');
+ return `<table><thead><tr><th>역</th>${CUTS.map(n=>`<th>${n}</th>`).join('')}<th>점수</th></tr></thead><tbody>${rows||'<tr><td colspan="7">아직 도착한 역이 없습니다.</td></tr>'}</tbody>${rows?`<tfoot><tr><td>합계</td>${sum}<td>${g.score}</td></tr></tfoot>`:''}</table>`}
 function finish(){
- const max=g.res.length*1000,r=g.score/max;let best=0;try{best=+localStorage.getItem('ddak-best')||0;if(g.from===0&&g.score>best)localStorage.setItem('ddak-best',best=g.score)}catch{}
- $('total').textContent=g.score.toLocaleString()+'점';
- $('grade').textContent=r>=.9?'한 치도 안 틀리는 베테랑이네요.':r>=.7?'믿고 탈 수 있는 기관사예요.':r>=.45?'감은 잡혔어요. 마지막 20 m에서 제동을 풀어 보세요.':'제동을 조금 더 일찍 시작해 보세요.';
- $('rows').innerHTML=g.res.map(q=>`<tr><td>${q[0]}</td><td>${q[1]>0?'+':''}${q[1]} cm</td><td>${lateT(q[2])}</td><td>${q[3]}</td></tr>`).join('');
- playing=false;$('end').hidden=false;$('again').focus();showBest(best)}
-const showBest=b=>$('best').textContent=b?`전 구간 최고 기록 ${b.toLocaleString()}점 (만점 약 7,000점)`:'전 구간 만점은 약 7,000점입니다.';
+ let best=0;try{best=+localStorage.getItem('ddak-best2')||0;if(g.from===0&&g.score>best)localStorage.setItem('ddak-best2',best=g.score)}catch{}
+ const[rank,,comment]=gradeOf();$('rank').textContent=rank;$('rank').className='g'+rank;
+ $('total').textContent=g.score.toLocaleString()+' / '+(g.res.length*1000).toLocaleString()+'점';
+ $('grade').textContent=comment;$('endsheet').innerHTML=sheet();
+ playing=false;$('card').hidden=true;$('end').hidden=false;$('again').focus();showBest(best)}
+const showBest=b=>$('best').textContent=b?`전 구간 최고 기록 ${b.toLocaleString()}점 (만점 7,000점)`:'전 구간 만점은 7,000점입니다.';
 function say(a,b='',sec=4){$('msg').textContent=a;if(b){const x=document.createElement('small');x.textContent=b;$('msg').append(x)}msgT=sec}
 
 // ---- 소리 (전부 합성)
@@ -247,7 +262,7 @@ function drawDial(){
  x.fillStyle=sp>lim+5?'#c9302c':'#1d1a22';x.font=`700 ${r*.36}px "IBM Plex Sans KR",sans-serif`;x.fillText(sp.toFixed(sp<10?1:0),cx,cy+r*.55)}
 function desk(){
  const d=STOP[g.i]-g.s,run=g.phase==='run',set=(i,t,c='')=>{const e=$(i);if(e.textContent!==t)e.textContent=t;e.style.color=c};
- set('dist',g.phase==='dwell'?'출입문 열림':run?(Math.abs(d)<10?`${Math.round(d*100)} cm`:`${Math.round(d)} m`):'도착');
+ set('dist',g.phase==='dwell'?(g.door?'출입문 닫힘':'출입문 열림'):run?(Math.abs(d)<10?`${Math.round(d*100)} cm`:`${Math.round(d)} m`):'도착');
  const left=Math.round(g.due-g.t);set('due',run?(left>=0?`${left}초`:`${-left}초 늦음`):g.phase==='dwell'?`출발 ${Math.ceil(g.wait)}초 전`:'–',run&&left<0?'var(--stop)':'');
  const lim=limitAt(g.s),nx=LIM.find(l=>l.a>g.s&&l.a-g.s<250&&l.v<lim);set('lim',nx?`${lim} → ${nx.v}`:String(lim),g.v*3.6>lim+5?'var(--stop)':'');
  let h='끔';if($('help').checked){h='–';if(run&&d>0&&g.v>.3){const need=(g.v*g.v/2/Math.max(d,.05)-.012+9.8*-grade(g.s))/.138,b=Math.round(need);h=need>2.6||(d<60&&need>.4)?(b>7?'B7 이상':'B'+Math.max(1,b)):g.v*3.6<lim-12&&d>300?'가속':'유지'}}
@@ -265,10 +280,12 @@ addEventListener('keydown',e=>{
  if(!active()||e.ctrlKey||e.metaKey)return;
  const f={ArrowDown:()=>notch(g.n+1),ArrowUp:()=>notch(g.n-1),KeyS:()=>notch(g.n+1),KeyW:()=>notch(g.n-1),KeyN:()=>notch(0),Space:()=>notch(-8),KeyH:horn}[e.code];if(f){e.preventDefault();f()}});
 const horn=()=>{sound();beep(311,.7,0,'sawtooth',.12);beep(392,.7,0,'sawtooth',.12)};
-function hold(p){if(!playing)return;paused=p;$('pause').textContent=p?'계속하기':'일시정지';if(p)tts?.cancel();if(p)say('일시정지','계속하기를 누르거나 P 키를 누르세요',1e9);else say('')}
+function hold(p){if(!playing)return;paused=p;if(!p)$('card').hidden=true;$('pause').textContent=p?'계속하기':'일시정지';if(p)tts?.cancel();if(p)say('일시정지','계속하기를 누르거나 P 키를 누르세요',1e9);else say('')}
 $('pause').onclick=()=>{hold(!paused);$('pause').blur()};$('horn').onclick=()=>{horn();$('horn').blur()};
 $('mute').onclick=()=>{quiet=!quiet;if(out)out.gain.value=quiet?0:.5;if(quiet)tts?.cancel();$('mute').textContent=quiet?'소리 켜기':'소리 끄기';$('mute').setAttribute('aria-pressed',quiet);$('mute').blur()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing&&!paused)hold(true)});
+$('open').onclick=()=>{$('open').blur();if(!playing)return;hold(true);$('cardsheet').innerHTML=sheet();$('now').textContent=g.res.length?`지금까지 ${g.score.toLocaleString()}점, ${gradeOf()[0]}등급`:'';$('card').hidden=false};
+$('close').onclick=()=>hold(false);
 $('start').onclick=()=>{sound();tts?.cancel();tts?.speak(new SpeechSynthesisUtterance(' '));g=fresh(+$('from').value);opp.on=false;playing=true;paused=false;$('menu').hidden=true;document.activeElement.blur();setLever();say('승객이 타고 있어요','문이 닫히면 출발하세요');chime()};
 $('again').onclick=()=>{$('end').hidden=true;$('menu').hidden=false;g=fresh(0);setLever();$('start').focus()};
 $('from').onchange=()=>{g=fresh(+$('from').value)};
@@ -279,7 +296,7 @@ function loop(now){const dt=Math.min(.1,(now-last)/1000||0);last=now;
  if(active()){for(let r=dt;r>0;r-=.01)step(Math.min(r,.01));if(msgT>0&&(msgT-=dt)<=0)say('')}
  drawView();desk();hum();requestAnimationFrame(loop)}
 function boot(d={}){
- let b=0;try{b=+localStorage.getItem('ddak-best')||0}catch{}showBest(b);
+ let b=0;try{b=+localStorage.getItem('ddak-best2')||0}catch{}showBest(b);
  try{build()}catch(e){$('menu').innerHTML='<h1>딱정차</h1><p>이 브라우저에서 3D 화면을 열지 못했습니다. 브라우저의 하드웨어 가속을 켜거나 다른 기기에서 열어 주세요.</p>';return}
  if(d.g){g=d.g;playing=true;$('menu').hidden=true;hold(true)}
  setLever();window.__game={get g(){return g},step,notch,STOP};requestAnimationFrame(loop)}
