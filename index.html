@@ -55,7 +55,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:6px 4px;t
 <div class="row"><label for="from">출발역 <select id="from"></select></label><label for="help"><input type="checkbox" id="help" checked>제동 안내 보기</label></div>
 <button class="main" id="start">운전 시작</button>
 <p class="fine" id="best"></p>
-<p class="fine">역 이름과 간격만 실제 노선을 따랐습니다. 곡선, 제한속도, 시각표, 승강장과 열차 모양은 게임용으로 새로 만들었습니다.</p></section>
+<p class="fine">역 이름과 간격만 실제 노선을 따랐습니다. 곡선, 제한속도, 시각표, 승강장과 열차 모양은 게임용으로 새로 만들었습니다.</p><p class="fine">버전 12.21-6 · 내리실 문, 출입문 안내 포함</p></section>
 <section class="panel" id="card" hidden><h2>점수판</h2><p id="now"></p><div id="cardsheet"></div><p class="fine">역마다 1,000점에서 감점합니다. 정차 50 cm, 시각 10초까지는 감점이 없습니다.</p><div class="row"><button class="main" id="close">계속 운전</button></div></section>
 <section class="panel" id="end" hidden><h1>운행 종료</h1><div id="rank"></div><div id="total"></div><p id="grade"></p><div id="endsheet"></div><p class="fine">등급: S 95% 이상, A 85%, B 70%, C 55%, 그 아래 D</p><div class="row"><button class="main" id="again">다시 운전</button></div></section>
 </main>
@@ -275,7 +275,7 @@ function step(dt){
  g.t+=dt;
  if(opp.on){opp.s-=17*dt;if(opp.s+160<g.s-30)opp.on=false}
  if(g.phase==='dwell'){g.wait-=dt;g.v=0;g.a=0;
-  if(g.wait<=3&&!g.door){g.door=true;beep(988,.25);beep(784,.4,.25);speak('출입문 닫습니다.')}
+  if(g.wait<=3&&!g.door){g.door=true;beep(988,.25);beep(784,.4,.25);say('출입문 닫습니다','',3);speak('출입문 닫습니다.')}
   if(g.wait<=0){g.phase='run';g.due=g.t+RUN[g.i-1];g.over=g.eb=g.hold=0;g.door=false;say(`출발 진행, 다음은 ${STN[g.i][0]}`,'레버를 아래로 내리면 가속합니다');beep(880,.12);opp.on=false;if(g.i%2&&g.i<7){opp.on=true;opp.s=STOP[g.i]-60}}return}
  if(g.phase!=='run')return;
  const d=STOP[g.i]-g.s;
@@ -331,8 +331,15 @@ function hum(){if(!ac)return;const t=ac.currentTime,on=playing&&!paused;motor.fr
 
 // ---- 안내방송: 브라우저에 내장된 한국어 음성으로 읽는다
 const tts=window.speechSynthesis;
-function speak(text){if(!tts||quiet)return;tts.cancel();const u=new SpeechSynthesisUtterance(text),ko=tts.getVoices().filter(v=>v.lang.replace('_','-').startsWith('ko'));
- const v=ko.find(v=>/Google|Natural|Premium|Enhanced|Yuna|유나/.test(v.name))||ko[0];if(v)u.voice=v;u.lang='ko-KR';u.rate=.95;tts.speak(u)}
+let spoken; // 읽는 동안 객체가 사라지면 일부 브라우저가 소리를 끊는다
+function speak(text){if(!tts||quiet)return;
+ const ko=tts.getVoices().filter(v=>v.lang.replace('_','-').startsWith('ko')),local=ko.filter(v=>v.localService);
+ const best=local.find(v=>/Premium|Enhanced|Yuna|유나/.test(v.name))||local[0]||ko[0];
+ const go=voice=>{if(quiet||paused)return;const u=spoken=new SpeechSynthesisUtterance(text);if(voice)u.voice=voice;u.lang='ko-KR';u.rate=.95;
+  u.onerror=e=>{if(e.error==='interrupted'||e.error==='canceled')return;if(voice)go(null);else say('음성 안내를 재생하지 못했어요',`${text} (${e.error})`)};
+  tts.resume?.();tts.speak(u)};
+ // cancel 직후의 speak는 무시되는 브라우저가 있어 잠깐 기다린다
+ if(tts.speaking||tts.pending){tts.cancel();setTimeout(()=>go(best),120)}else go(best)}
 const LEFT=['화곡']; // 내리는 문이 왼쪽인 역, 나머지는 오른쪽
 function announce(i){const n=STN[i][0],side=LEFT.includes(n)?'왼쪽':'오른쪽';chime();say(`이번 역은 ${n}역입니다`,`내리실 문은 ${side}입니다`,6);speak(`이번 역은, ${n}, ${n}역입니다. 내리실 문은 ${side}입니다.`+(i===7?' 이 열차의 마지막 역입니다. 안녕히 가십시오.':''))}
 
@@ -378,7 +385,7 @@ $('mute').onclick=()=>{quiet=!quiet;if(out)out.gain.value=quiet?0:.5;if(quiet)tt
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing&&!paused)hold(true)});
 $('open').onclick=()=>{$('open').blur();if(!playing)return;hold(true);$('cardsheet').innerHTML=sheet();$('now').textContent=g.res.length?`지금까지 ${g.score.toLocaleString()}점, ${gradeOf()[0]}등급`:'';$('card').hidden=false};
 $('close').onclick=()=>hold(false);
-$('start').onclick=()=>{sound();tts?.cancel();tts?.speak(new SpeechSynthesisUtterance(' '));g=fresh(+$('from').value);opp.on=false;playing=true;paused=false;$('menu').hidden=true;document.activeElement.blur();setLever();say('승객이 타고 있어요','문이 닫히면 출발하세요');chime()};
+$('start').onclick=()=>{sound();tts?.cancel();tts?.speak(new SpeechSynthesisUtterance(' '));g=fresh(+$('from').value);opp.on=false;playing=true;paused=false;$('menu').hidden=true;document.activeElement.blur();setLever();say('승객이 타고 있어요',tts?'문이 닫히면 출발하세요':'이 브라우저는 음성 안내가 안 돼요. Chrome이나 Safari로 열어 주세요');chime()};
 $('again').onclick=()=>{$('end').hidden=true;$('menu').hidden=false;g=fresh(0);setLever();$('start').focus()};
 $('from').onchange=()=>{g=fresh(+$('from').value)};
 
